@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="AVIFtestCLI/AVIFtestCLI.vcxproj" Id="5b0b068f-e033-4138-b72d-951b2099b968" />
+</Solution>
