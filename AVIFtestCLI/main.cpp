@@ -84,16 +84,16 @@ namespace fs = std::filesystem;
 
 
 // ========== 控制台快速编辑禁用（RAII） ==========
-struct ConsoleQuickEditDisabler 
+struct ConsoleQuickEditDisabler
 {
     DWORD originalMode = 0;
     bool valid = false;
 
-    ConsoleQuickEditDisabler() 
+    ConsoleQuickEditDisabler()
     {
         HANDLE hConsole = GetStdHandle(STD_INPUT_HANDLE);
         if (hConsole != INVALID_HANDLE_VALUE &&
-            GetConsoleMode(hConsole, &originalMode)) 
+            GetConsoleMode(hConsole, &originalMode))
         {
             // 清除快速编辑和鼠标输入模式
             DWORD newMode = originalMode & ~(ENABLE_QUICK_EDIT_MODE | ENABLE_MOUSE_INPUT);
@@ -102,9 +102,9 @@ struct ConsoleQuickEditDisabler
         }
     }
 
-    ~ConsoleQuickEditDisabler() 
+    ~ConsoleQuickEditDisabler()
     {
-        if (valid) 
+        if (valid)
         {
             HANDLE hConsole = GetStdHandle(STD_INPUT_HANDLE);
             SetConsoleMode(hConsole, originalMode);
@@ -114,7 +114,8 @@ struct ConsoleQuickEditDisabler
 
 
 // ==================== 命令行参数 ====================
-struct Args {
+struct Args
+{
     std::string input;
     std::string output_dir = "./output";   // 原来为 "./crf_output"，改为 "./output"
     std::string encoder = "libaom-av1";
@@ -145,7 +146,7 @@ struct Args {
 };
 
 // ==================== 工具函数 ====================
-std::string trim(const std::string& s) 
+std::string trim(const std::string& s)
 {
     size_t start = s.find_first_not_of(" \t\r\n");
     if (start == std::string::npos) return "";
@@ -154,13 +155,12 @@ std::string trim(const std::string& s)
 }
 
 // 获取可执行文件所在目录
-fs::path get_exe_dir() 
+fs::path get_exe_dir()
 {
 #ifdef _WIN32
     wchar_t buffer[MAX_PATH];
     DWORD len = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    if (len > 0 && len < MAX_PATH) 
-    {
+    if (len > 0 && len < MAX_PATH) {
         fs::path exe_path(buffer);
         return exe_path.parent_path();
     }
@@ -169,33 +169,32 @@ fs::path get_exe_dir()
 }
 
 // 解析外部工具路径：优先使用 exe_dir 下的版本，找不到则使用原名称（依赖 PATH）
-std::string resolve_exe(const std::string& name, const fs::path& exe_dir) 
+std::string resolve_exe(const std::string& name, const fs::path& exe_dir)
 {
     fs::path local = exe_dir / name;
     std::error_code ec;
-    if (fs::exists(local, ec) && !ec) 
-    {
+    if (fs::exists(local, ec) && !ec) {
         return local.string();
     }
     return name; // 依赖 PATH
 }
 
 // 浮点数转字符串：保留足够精度，不添加多余零
-std::string double_to_string_precise(double v) 
+std::string double_to_string_precise(double v)
 {
     std::ostringstream oss;
     oss << std::setprecision(std::numeric_limits<double>::max_digits10) << v;
     return oss.str();
 }
 
-int auto_tile_cols(unsigned int cores_hint = 0) 
+int auto_tile_cols(unsigned int cores_hint = 0)
 {
     if (cores_hint == 0) cores_hint = std::thread::hardware_concurrency();
     if (cores_hint == 0) cores_hint = 4;
     return (std::clamp)(static_cast<int>(std::log2(cores_hint)), 1, 4);   // 用括号防止宏问题
 }
 
-int legal_tile_cols(int img_width, int base_tile_cols, bool is_libaom = true) 
+int legal_tile_cols(int img_width, int base_tile_cols, bool is_libaom = true)
 {
     if (img_width <= 0) return base_tile_cols;
     int max_cols_log2 = 0;
@@ -209,7 +208,7 @@ int legal_tile_cols(int img_width, int base_tile_cols, bool is_libaom = true)
     return (std::clamp)(base_tile_cols, min_cols_log2, max_cols_log2);
 }
 
-std::string exec(const std::string& cmd) 
+std::string exec(const std::string& cmd)
 {
     std::string result;
     FILE* pipe = popen(cmd.c_str(), "r");
@@ -222,7 +221,26 @@ std::string exec(const std::string& cmd)
     return result;
 }
 
-long long file_size_ll(const fs::path& p) 
+// 执行命令并读取二进制输出到 vector<uint8_t>
+std::vector<uint8_t> exec_binary(const std::string& cmd)
+{
+    std::vector<uint8_t> data;
+    FILE* pipe = popen(cmd.c_str(), "rb");
+    if (!pipe) return data;
+    constexpr size_t buf_size = 4096;
+    uint8_t buffer[buf_size];
+    size_t n;
+    while ((n = fread(buffer, 1, buf_size, pipe)) > 0) {
+        data.insert(data.end(), buffer, buffer + n);
+    }
+    pclose(pipe);
+    return data;
+}
+
+
+
+
+long long file_size_ll(const fs::path& p)
 {
     std::error_code ec;
     auto sz = fs::file_size(p, ec);
@@ -230,7 +248,7 @@ long long file_size_ll(const fs::path& p)
     return static_cast<long long>(sz);
 }
 
-std::pair<int, int> image_resolution(const fs::path& input, const std::string& ffprobe_path) 
+std::pair<int, int> image_resolution(const fs::path& input, const std::string& ffprobe_path)
 {
     std::string cmd = ffprobe_path + " -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 \"" +
         input.string() + "\"";
@@ -242,7 +260,7 @@ std::pair<int, int> image_resolution(const fs::path& input, const std::string& f
     return { w, h };
 }
 
-int get_source_bit_depth(const fs::path& input, const std::string& ffprobe_path) 
+int get_source_bit_depth(const fs::path& input, const std::string& ffprobe_path)
 {
     int depth = 8;
     std::string cmd = ffprobe_path + " -v error -select_streams v:0 -show_entries stream=pix_fmt -of csv=p=0 \"" +
@@ -253,9 +271,46 @@ int get_source_bit_depth(const fs::path& input, const std::string& ffprobe_path)
     return depth;
 }
 
+// 自然排序比较：将字符串的数字部分作为数值比较，其余按字符比较
+// 例如 "photo2.png" < "photo10.png"
+bool natural_compare(const std::string& a, const std::string& b)
+{
+    size_t i = 0, j = 0;
+    while (i < a.size() && j < b.size()) {
+        // 如果当前位置都是数字，则提取连续数字比较数值
+        if (std::isdigit(static_cast<unsigned char>(a[i])) && std::isdigit(static_cast<unsigned char>(b[j]))) {
+            // 前导零跳过（空数字视为0）
+            size_t start_a = i, start_b = j;
+            while (i < a.size() && std::isdigit(static_cast<unsigned char>(a[i]))) i++;
+            while (j < b.size() && std::isdigit(static_cast<unsigned char>(b[j]))) j++;
+            std::string num_a = a.substr(start_a, i - start_a);
+            std::string num_b = b.substr(start_b, j - start_b);
+            // 去除前导零（或直接比较字符串长度，再比较字符串）
+            // 简单做法：先比较数值（可能溢出 long long，对文件名长度安全）
+            unsigned long long va = 0, vb = 0;
+            try { va = std::stoull(num_a); }
+            catch (...) {}
+            try { vb = std::stoull(num_b); }
+            catch (...) {}
+            if (va != vb) return va < vb;
+            // 数值相等则按原始数字字符串长度（较短者更小）和字典序
+            if (num_a.size() != num_b.size()) return num_a.size() < num_b.size();
+            // 完全相同，继续循环
+        }
+        else {
+            // 一般字符直接按 unsigned char 比较
+            if (static_cast<unsigned char>(a[i]) != static_cast<unsigned char>(b[j]))
+                return static_cast<unsigned char>(a[i]) < static_cast<unsigned char>(b[j]);
+            i++; j++;
+        }
+    }
+    // 若前缀相同，长度较短的在前
+    return a.size() < b.size();
+}
+
 // ==================== 编码命令构建 ====================
 std::string build_encode_cmd(const Args& args, int crf, const fs::path& input,
-    const fs::path& output, int img_width, int img_height) 
+    const fs::path& output, int img_width, int img_height)
 {
     std::ostringstream cmd;
     cmd << args.ffmpeg << " -loglevel error -hide_banner -i \"" << input.string() << "\" ";
@@ -268,8 +323,7 @@ std::string build_encode_cmd(const Args& args, int crf, const fs::path& input,
     bool is_libaom = args.encoder.rfind("libaom", 0) == 0;
     bool is_svt = args.encoder.rfind("libsvtav1", 0) == 0;
 
-    if (is_libaom) 
-    {
+    if (is_libaom) {
         cmd << " -cpu-used " << args.cpu_used;
         int base_tc = args.tile_cols >= 0 ? args.tile_cols : auto_tile_cols();
         int tc = legal_tile_cols(img_width, base_tc, true);
@@ -280,12 +334,10 @@ std::string build_encode_cmd(const Args& args, int crf, const fs::path& input,
             cmd << " -row-mt " << args.row_mt;
         if (args.still_picture)
             cmd << " -still-picture 1";
-        if (!args.aom_params.empty()) 
-        {
+        if (!args.aom_params.empty()) {
             cmd << " -aom-params " << args.aom_params;
         }
-        else if (args.use_default_aom) 
-        {
+        else if (args.use_default_aom) {
             std::string default_aom =
                 "aq-mode=3:deltaq-mode=0:enable-chroma-deltaq=1:sharpness=0:"
                 "enable-qm=1:enable-restoration=1:enable-cdef=1:"
@@ -307,15 +359,13 @@ std::string build_encode_cmd(const Args& args, int crf, const fs::path& input,
             svt_param_str = builtin_svt;
         if (!svt_param_str.empty())
             cmd << " -svtav1-params \"" << svt_param_str << "\"";
-        if (img_width > 4096) 
-        {
+        if (img_width > 4096) {
             int base_tc = args.tile_cols >= 0 ? args.tile_cols : 0;
             int tc = legal_tile_cols(img_width, base_tc, false);
             if (tc > 0) cmd << " -tile-columns " << tc << " -tile-rows 0";
         }
     }
-    else 
-    {
+    else {
         cmd << " -cpu-used " << args.cpu_used;
     }
 
@@ -328,7 +378,7 @@ std::string build_encode_cmd(const Args& args, int crf, const fs::path& input,
 
 // ==================== VMAF 与 XPSNR ====================
 std::string vmaf_metrics(const fs::path& ref, const fs::path& dist, const fs::path& work_dir,
-    const std::string& ffmpeg_path, const std::string& ffprobe_path) 
+    const std::string& ffmpeg_path, const std::string& ffprobe_path)
 {
     auto [w1, h1] = image_resolution(ref, ffprobe_path);
     auto [w2, h2] = image_resolution(dist, ffprobe_path);
@@ -371,7 +421,7 @@ struct VmafMetrics {
     double vmaf = -1.0;
 };
 
-VmafMetrics parse_vmaf_json(const fs::path& json_file) 
+VmafMetrics parse_vmaf_json(const fs::path& json_file)
 {
     VmafMetrics m;
     std::ifstream ifs(json_file);
@@ -393,12 +443,12 @@ VmafMetrics parse_vmaf_json(const fs::path& json_file)
     return m;
 }
 
-struct XpsnrChannels 
+struct XpsnrChannels
 {
     double y = -1.0, u = -1.0, v = -1.0;
 };
 
-XpsnrChannels compute_xpsnr(const fs::path& ref, const fs::path& dist, int, const std::string& ffmpeg_path) 
+XpsnrChannels compute_xpsnr(const fs::path& ref, const fs::path& dist, int, const std::string& ffmpeg_path)
 {
     XpsnrChannels res;
     std::string cmd =
@@ -419,7 +469,7 @@ XpsnrChannels compute_xpsnr(const fs::path& ref, const fs::path& dist, int, cons
     return res;
 }
 
-double compute_wxpsnr(double y, double u, double v, int bit_depth) 
+double compute_wxpsnr(double y, double u, double v, int bit_depth)
 {
     if (y < 0 || u < 0 || v < 0) return -1.0;
     double max_val = (bit_depth == 10) ? 1023.0 : 255.0;
@@ -433,27 +483,24 @@ double compute_wxpsnr(double y, double u, double v, int bit_depth)
 }
 
 // ==================== SSIMULACRA2 & Butteraugli ====================
-double run_ssimulacra2(const fs::path& ref, const fs::path& dist, const std::string& exe_path) 
+double run_ssimulacra2(const fs::path& ref, const fs::path& dist, const std::string& exe_path)
 {
     std::string cmd = exe_path + " \"" + ref.string() + "\" \"" + dist.string() + "\"";
     std::string output = exec(cmd);
     std::string trimmed = trim(output);
-    if (trimmed.empty()) 
-    {
+    if (trimmed.empty()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    try 
-    {
+    try {
         return std::stod(trimmed);   // 可以是任意数值，包括负数
     }
-    catch (...) 
-    {
+    catch (...) {
         return std::numeric_limits<double>::quiet_NaN();
     }
 }
 
 std::pair<double, double> run_butteraugli(const fs::path& ref, const fs::path& dist, const fs::path& diff,
-    const std::string& exe_path) 
+    const std::string& exe_path)
 {
     std::string cmd = exe_path + " \"" + ref.string() + "\" \"" + dist.string() + "\" --distmap \"" + diff.string() + "\"";
     std::string output = exec(cmd);
@@ -464,16 +511,14 @@ std::pair<double, double> run_butteraugli(const fs::path& ref, const fs::path& d
     // 提取第一个浮点数作为原始 perceptual error
     std::regex re_raw(R"(^(\d+\.?\d*))");               // 行首的数字
     std::smatch m;
-    if (std::regex_search(output, m, re_raw)) 
-    {
+    if (std::regex_search(output, m, re_raw)) {
         try { raw = std::stod(m[1]); }
         catch (...) {}
     }
 
     // 提取 3-norm
     std::regex re_p3(R"(3-norm:\s*(\d+\.?\d*))");
-    if (std::regex_search(output, m, re_p3)) 
-    {
+    if (std::regex_search(output, m, re_p3)) {
         try { p3 = std::stod(m[1]); }
         catch (...) {}
     }
@@ -481,16 +526,71 @@ std::pair<double, double> run_butteraugli(const fs::path& ref, const fs::path& d
     return { raw, p3 };
 }
 
+
+// ==================== GMSD (使用ffmpeg解码为灰度图) ====================
+std::vector<uint8_t> decode_gray_ffmpeg(const fs::path& img, int& w, int& h,
+    const std::string& ffmpeg_path, const std::string& ffprobe_path)
+{
+    auto [width, height] = image_resolution(img, ffprobe_path);
+    if (width <= 0 || height <= 0) return {};
+    w = width;
+    h = height;
+    std::ostringstream cmd;
+    cmd << ffmpeg_path
+        << " -loglevel error -i \"" << img.string() << "\" "
+        << "-vf format=gray "
+        << "-f rawvideo -pix_fmt gray pipe:1";
+    auto raw = exec_binary(cmd.str());
+    if (raw.size() != static_cast<size_t>(w) * h) return {};
+    return raw;
+}
+double compute_gmsd_ffmpeg(const fs::path& ref, const fs::path& dist,
+    const std::string& ffmpeg_path, const std::string& ffprobe_path)
+{
+    int w1, h1, w2, h2;
+    auto R = decode_gray_ffmpeg(ref, w1, h1, ffmpeg_path, ffprobe_path);
+    auto D = decode_gray_ffmpeg(dist, w2, h2, ffmpeg_path, ffprobe_path);
+    if (R.empty() || D.empty() || w1 != w2 || h1 != h2) return -1.0;
+    const int w = w1, h = h1;
+    const double C = 0.0026;
+    std::vector<double> gms;
+    gms.reserve((w - 2) * (h - 2));
+    auto idx = [&](int x, int y) { return y * w + x; };
+    for (int y = 1; y < h - 1; ++y) {
+        for (int x = 1; x < w - 1; ++x) {
+            auto gx = [&](const std::vector<uint8_t>& img) {
+                return static_cast<double>(img[idx(x + 1, y)] - img[idx(x - 1, y)]);
+                };
+            auto gy = [&](const std::vector<uint8_t>& img) {
+                return static_cast<double>(img[idx(x, y + 1)] - img[idx(x, y - 1)]);
+                };
+            double grx = gx(R), gry = gy(R);
+            double gdx = gx(D), gdy = gy(D);
+            double gm_r = std::sqrt(grx * grx + gry * gry);
+            double gm_d = std::sqrt(gdx * gdx + gdy * gdy);
+            double gms_val = (2.0 * gm_r * gm_d + C) / (gm_r * gm_r + gm_d * gm_d + C);
+            gms.push_back(gms_val);
+        }
+    }
+    double mean = 0.0;
+    for (double v : gms) mean += v;
+    mean /= gms.size();
+    double var = 0.0;
+    for (double v : gms) var += (v - mean) * (v - mean);
+    var /= gms.size();
+    return std::sqrt(var);
+}
+
+
 // ==================== 参数解析 ====================
-Args parse_args(int argc, char* argv[], const fs::path& exe_dir) 
+Args parse_args(int argc, char* argv[], const fs::path& exe_dir)
 {
     Args args;
     // 原有参数解析循环（保持不变）
-    for (int i = 1; i < argc; ++i) 
+    for (int i = 1; i < argc; ++i)
     {
         std::string arg = argv[i];
-        auto get_next = [&]() -> std::string 
-            {
+        auto get_next = [&]() -> std::string {
             if (++i >= argc) throw std::runtime_error("Missing value for " + arg);
             return argv[i];
             };
@@ -502,12 +602,12 @@ Args parse_args(int argc, char* argv[], const fs::path& exe_dir)
         else if (arg == "--tile-cols") args.tile_cols = std::stoi(get_next());
         else if (arg == "--row-mt") args.row_mt = std::stoi(get_next());
         else if (arg == "--threads") args.threads = std::stoi(get_next());
-        else if (arg == "--aom-params") 
+        else if (arg == "--aom-params")
         {
             args.aom_params = get_next();
             args.use_default_aom = false;
         }
-        else if (arg == "--no-default-aom") 
+        else if (arg == "--no-default-aom")
         {
             args.use_default_aom = false;
         }
@@ -517,39 +617,29 @@ Args parse_args(int argc, char* argv[], const fs::path& exe_dir)
         else if (arg == "--color-range") args.color_range = get_next();
         else if (arg == "--no-xpsnr") args.compute_xpsnr = false;
         else if (arg == "-v" || arg == "--verbose") args.verbose = true;
-        else if (arg == "--crf") 
-        {
+        else if (arg == "--crf") {
             int val = std::stoi(get_next());
             args.crf_min = args.crf_max = val;
             args.crf_single = true;
         }
-        else if (arg == "--crf-min") 
+        else if (arg == "--crf-min")
         {
             args.crf_min = std::stoi(get_next());
         }
-        else if (arg == "--crf-max") 
+        else if (arg == "--crf-max")
         {
             args.crf_max = std::stoi(get_next());
         }
         else throw std::runtime_error("Unknown argument: " + arg);
     }
 
-    // -- 新增：默认输入文件查找 --
-    if (args.input.empty()) {
-        fs::path input_dir = exe_dir / "input";   // 基于 exe 目录
+    // -- 新增：默认输入目录（处理文件夹下所有图片） --
+    if (args.input.empty())
+    {
+        fs::path input_dir = exe_dir / "input";
         if (!fs::exists(input_dir) || !fs::is_directory(input_dir))
             throw std::runtime_error("No input specified and ./input directory not found.");
-        fs::path first_file;
-        for (const auto& entry : fs::directory_iterator(input_dir)) 
-        {
-            if (entry.is_regular_file()) {
-                first_file = entry.path();
-                break;
-            }
-        }
-        if (first_file.empty())
-            throw std::runtime_error("No files found in ./input directory.");
-        args.input = fs::absolute(first_file).string();
+        args.input = fs::absolute(input_dir).string();
     }
 
     // CRF 范围检查
@@ -562,208 +652,229 @@ Args parse_args(int argc, char* argv[], const fs::path& exe_dir)
 }
 
 // ==================== 主流程 ====================
-int main(int argc, char* argv[]) 
+// ==================== 主流程 ====================
+int main(int argc, char* argv[])
 {
-    try 
-    {
-        // 禁用控制台快速编辑，防止误操作导致程序暂停
-        ConsoleQuickEditDisabler quickEditDisabler;   // <-- 新增
-        auto total_start = std::chrono::steady_clock::now();  // <-- 新增
-        // 获取可执行文件所在目录（用于解析工具路径和默认输入）
-        fs::path exe_dir = get_exe_dir();
+    try {
+        ConsoleQuickEditDisabler quickEditDisabler;
+        auto total_start = std::chrono::steady_clock::now();
 
-        // 解析命令行参数（传入 exe_dir）
+        fs::path exe_dir = get_exe_dir();
         Args args = parse_args(argc, argv, exe_dir);
 
-        // 解析外部工具路径（优先 exe 目录下，否则依赖 PATH）
+        // 解析工具路径
         args.ffmpeg = resolve_exe("ffmpeg", exe_dir);
         args.ffprobe = resolve_exe("ffprobe", exe_dir);
         args.ssimulacra2 = resolve_exe("ssimulacra2.exe", exe_dir);
         args.butteraugli = resolve_exe("butteraugli_main.exe", exe_dir);
 
-        if (args.verbose) 
-        {
+        if (args.verbose) {
             std::cout << "Using ffmpeg: " << args.ffmpeg << std::endl;
             std::cout << "Using ffprobe: " << args.ffprobe << std::endl;
             std::cout << "Using ssimulacra2.exe: " << args.ssimulacra2 << std::endl;
             std::cout << "Using butteraugli_main.exe: " << args.butteraugli << std::endl;
         }
 
-        // 输入文件检查
+        // ----- 收集待处理文件列表 -----
+                // ----- 收集待处理文件列表 -----
         fs::path input_path(args.input);
-        if (!fs::exists(input_path)) throw std::runtime_error("Input file not found: " + args.input);
+        std::vector<fs::path> files_to_process;
+
+        if (fs::is_directory(input_path)) {
+            // 遍历目录下所有常规文件
+            for (const auto& entry : fs::directory_iterator(input_path)) {
+                if (entry.is_regular_file()) {
+                    files_to_process.push_back(entry.path());
+                }
+            }
+            if (files_to_process.empty()) {
+                throw std::runtime_error("No files found in directory: " + input_path.string());
+            }
+
+            // 按文件名自然排序（例如 image2.png 在 image10.png 之前）
+            std::sort(files_to_process.begin(), files_to_process.end(),
+                [](const fs::path& a, const fs::path& b) {
+                    return natural_compare(a.filename().string(), b.filename().string());
+                });
+        }
+        else {
+            // 单个文件
+            if (!fs::exists(input_path)) {
+                throw std::runtime_error("Input file not found: " + input_path.string());
+            }
+            files_to_process.push_back(input_path);
+        }
 
         // 准备输出目录
         fs::path output_dir(args.output_dir);
         fs::create_directories(output_dir);
 
-        std::string base_name = input_path.stem().string();
-
-        // 获取图像信息
-        auto [src_w, src_h] = image_resolution(input_path, args.ffprobe);
-        if (src_w <= 0 || src_h <= 0) throw std::runtime_error("Cannot read image dimensions.");
-        int bit_depth = get_source_bit_depth(input_path, args.ffprobe);
-
-        std::cout << "Source: " << base_name << "  " << src_w << "x" << src_h
-            << "  bit_depth=" << bit_depth << "\n";
-        std::cout << "Encoder: " << args.encoder << "  pix_fmt: " << args.pix_fmt << "\n";
-        std::cout << "CRF range: " << args.crf_min << " to " << args.crf_max << "\n";
-
-        // 临时工作目录
-        fs::path work_dir = output_dir / "_temp";
-        fs::create_directories(work_dir);
-
-        // 创建 CSV 文件
+        // 创建 CSV 文件（所有结果写入同一个文件）
         fs::path csv_path = output_dir / "report.csv";
         std::ofstream csv(csv_path);
-        // 表头：加入 Filename, Butteraugli_Raw, Butteraugli_3norm
+        // 表头（只写一次，加入 GMSD 列）
         csv << "Filename,CRF,Size(B),SSIM,SSIM-Y(dB),MS-SSIM,VMAF,"
             << "XPSNR-Y,XPSNR-U,XPSNR-V,W-XPSNR,"
-            << "SSIMULACRA2,Butteraugli_Raw,Butteraugli_3norm,Time(ms),Status\n";
+            << "SSIMULACRA2,Butteraugli_Raw,Butteraugli_3norm,GMSD,Time(ms),Status\n";
 
-        // 为 SSIMULACRA2 / Butteraugli 准备一个 PNG 参考（它们不能直接读取 WebP/JPEG 等格式）
-        fs::path ref_for_tools = input_path;
-        std::string input_ext = input_path.extension().string();
-        std::transform(input_ext.begin(), input_ext.end(), input_ext.begin(), ::tolower);
-        if (input_ext != ".png") 
-        {
-            fs::path ref_png = work_dir / "ref_for_tools.png";
-            std::string conv_cmd = args.ffmpeg + " -y -loglevel error -i \"" + input_path.string() +
-                "\" -pix_fmt rgb24 \"" + ref_png.string() + "\" 2>&1";
-            exec(conv_cmd);
-            if (fs::exists(ref_png)) 
-            {
-                ref_for_tools = ref_png;
-                if (args.verbose) std::cout << "Converted reference to PNG for external tools: " << ref_png << std::endl;
-            }
-            else 
-            {
-                std::cerr << "Warning: Could not convert reference to PNG, SSIMULACRA2/Butteraugli may fail." << std::endl;
-            }
-        }
+        // ----- 逐个文件处理 -----
+        for (const auto& file_path : files_to_process) {
+            std::string base_name = file_path.stem().string();
 
-
-        // 遍历 CRF 值
-        for (int crf = args.crf_min; crf <= args.crf_max; ++crf) 
-        {
-            // 输出 AVIF 文件名
-            std::ostringstream avif_name;
-            avif_name << base_name << "_CRF" << crf << ".avif";
-            fs::path avif_file = output_dir / avif_name.str();
-            std::string avif_filename = avif_name.str();   // CSV 第一列使用
-
-            // ----- 编码 -----
-            auto encode_start = std::chrono::steady_clock::now();
-            std::string enc_cmd = build_encode_cmd(args, crf, input_path, avif_file, src_w, src_h);
-            if (args.verbose) std::cout << "Encoding CRF=" << crf << " ...\n";
-            std::string enc_out = exec(enc_cmd);
-
-            bool encode_ok = fs::exists(avif_file) && file_size_ll(avif_file) > 100;
-            long long sz = encode_ok ? file_size_ll(avif_file) : 0;
-            auto encode_end = std::chrono::steady_clock::now();
-            auto encode_ms = std::chrono::duration_cast<std::chrono::milliseconds>(encode_end - encode_start).count();
-
-            if (!encode_ok) 
-            {
-                std::cout << "  CRF " << crf << " FAIL\n";
-                csv << avif_filename << "," << crf << ",0,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,"
-                    << encode_ms << ",FAIL\n";
-                if (fs::exists(avif_file)) fs::remove(avif_file);
+            // 获取图像信息
+            auto [src_w, src_h] = image_resolution(file_path, args.ffprobe);
+            if (src_w <= 0 || src_h <= 0) {
+                std::cerr << "Skipping " << file_path << ": cannot read dimensions\n";
                 continue;
             }
+            int bit_depth = get_source_bit_depth(file_path, args.ffprobe);
 
-            // ----- 解码为 PNG -----
-            fs::path decoded_png = work_dir / (base_name + "_CRF" + std::to_string(crf) + "_decoded.png");
-            std::string decode_cmd = args.ffmpeg + " -y -loglevel error -i \"" + avif_file.string() +
-                "\" \"" + decoded_png.string() + "\" 2>&1";
-            exec(decode_cmd);
-            bool decode_ok = fs::exists(decoded_png);
+            std::cout << "\nProcessing: " << base_name
+                << "  " << src_w << "x" << src_h
+                << "  bit_depth=" << bit_depth << "\n";
+            std::cout << "Encoder: " << args.encoder << "  pix_fmt: " << args.pix_fmt << "\n";
+            std::cout << "CRF range: " << args.crf_min << " to " << args.crf_max << "\n";
 
-            // ----- VMAF -----
-            VmafMetrics vm;
-            if (decode_ok) 
-            {
-                std::string vmaf_log = vmaf_metrics(input_path, decoded_png, work_dir, args.ffmpeg, args.ffprobe);
-                vm = parse_vmaf_json(work_dir / "vmaf.json");
-                if (fs::exists(work_dir / "vmaf.json")) fs::remove(work_dir / "vmaf.json");
-            }
-            else 
-            {
-                std::cout << "  CRF " << crf << " decode failed, metrics skipped\n";
-            }
+            // 每个文件使用独立的临时目录（避免冲突，处理完删除）
+            fs::path work_dir = output_dir / ("_temp_" + base_name);
+            fs::create_directories(work_dir);
 
-            // ----- XPSNR -----
-            double xpsnr_y = -1.0, xpsnr_u = -1.0, xpsnr_v = -1.0, wxpsnr = -1.0;
-            if (args.compute_xpsnr && decode_ok) {
-                XpsnrChannels xch = compute_xpsnr(input_path, decoded_png, bit_depth, args.ffmpeg);
-                xpsnr_y = xch.y; xpsnr_u = xch.u; xpsnr_v = xch.v;
-                if (xpsnr_y >= 0 && xpsnr_u >= 0 && xpsnr_v >= 0)
-                    wxpsnr = compute_wxpsnr(xpsnr_y, xpsnr_u, xpsnr_v, bit_depth);
-            }
-
-            // ----- SSIMULACRA2 & Butteraugli (now returns pair) -----
-            double ssimulacra2 = -1.0;
-            double butteraugli_raw = -1.0;
-            double butteraugli_3norm = -1.0;
-            if (decode_ok) 
-            {
-                fs::path diff_png = work_dir / (base_name + "_CRF" + std::to_string(crf) + "_diff.png");
-                ssimulacra2 = run_ssimulacra2(ref_for_tools, decoded_png, args.ssimulacra2);
-                auto [raw, p3] = run_butteraugli(ref_for_tools, decoded_png, diff_png, args.butteraugli);
-                butteraugli_raw = raw;
-                butteraugli_3norm = p3;
-                if (fs::exists(diff_png)) fs::remove(diff_png);
+            // 为 SSIMULACRA2 / Butteraugli / GMSD 准备 PNG 参考（如果是非 PNG 输入）
+            fs::path ref_for_tools = file_path;
+            std::string input_ext = file_path.extension().string();
+            std::transform(input_ext.begin(), input_ext.end(), input_ext.begin(), ::tolower);
+            if (input_ext != ".png") {
+                fs::path ref_png = work_dir / "ref_for_tools.png";
+                std::string conv_cmd = args.ffmpeg + " -y -loglevel error -i \""
+                    + file_path.string() + "\" -pix_fmt rgb24 \""
+                    + ref_png.string() + "\" 2>&1";
+                exec(conv_cmd);
+                if (fs::exists(ref_png)) {
+                    ref_for_tools = ref_png;
+                    if (args.verbose) std::cout << "Converted reference to PNG: " << ref_png << std::endl;
+                }
+                else {
+                    std::cerr << "Warning: Could not convert reference to PNG, some metrics may fail.\n";
+                }
             }
 
-            // 清理解码 PNG
-            if (fs::exists(decoded_png)) fs::remove(decoded_png);
+            // ----- 遍历 CRF 值 -----
+            for (int crf = args.crf_min; crf <= args.crf_max; ++crf) {
+                std::ostringstream avif_name;
+                avif_name << base_name << "_CRF" << crf << ".avif";
+                fs::path avif_file = output_dir / avif_name.str();
+                std::string avif_filename = avif_name.str();
 
-            // ----- 写入 CSV 行 -----
-            csv << avif_filename << ","
-                << crf << "," << sz << ","
-                << (vm.ssim >= 0 ? double_to_string_precise(vm.ssim) : "N/A") << ","
-                << (vm.psnr_y >= 0 ? double_to_string_precise(vm.psnr_y) : "N/A") << ","
-                << (vm.ms_ssim >= 0 ? double_to_string_precise(vm.ms_ssim) : "N/A") << ","
-                << (vm.vmaf >= 0 ? double_to_string_precise(vm.vmaf) : "N/A") << ","
-                << (xpsnr_y >= 0 ? double_to_string_precise(xpsnr_y) : "N/A") << ","
-                << (xpsnr_u >= 0 ? double_to_string_precise(xpsnr_u) : "N/A") << ","
-                << (xpsnr_v >= 0 ? double_to_string_precise(xpsnr_v) : "N/A") << ","
-                << (wxpsnr >= 0 ? double_to_string_precise(wxpsnr) : "N/A") << ","
-                << (!std::isnan(ssimulacra2) ? double_to_string_precise(ssimulacra2) : "N/A") << ","
-                << (butteraugli_raw >= 0 ? double_to_string_precise(butteraugli_raw) : "N/A") << ","
-                << (butteraugli_3norm >= 0 ? double_to_string_precise(butteraugli_3norm) : "N/A") << ","
-                << encode_ms << ",OK\n";
+                // 编码
+                auto encode_start = std::chrono::steady_clock::now();
+                std::string enc_cmd = build_encode_cmd(args, crf, file_path, avif_file, src_w, src_h);
+                if (args.verbose) std::cout << "Encoding CRF=" << crf << " ...\n";
+                exec(enc_cmd);
 
-            // 控制台简要输出
+                bool encode_ok = fs::exists(avif_file) && file_size_ll(avif_file) > 100;
+                long long sz = encode_ok ? file_size_ll(avif_file) : 0;
+                auto encode_end = std::chrono::steady_clock::now();
+                auto encode_ms = std::chrono::duration_cast<std::chrono::milliseconds>(encode_end - encode_start).count();
 
-            std::cout << "  CRF " << crf << " OK  size=" << sz
-                << "  VMAF=" << (vm.vmaf >= 0 ? double_to_string_precise(vm.vmaf) : "N/A")
-                << "  W-XPSNR=" << (wxpsnr >= 0 ? double_to_string_precise(wxpsnr) : "N/A")
-                << "  SSIMU2=" << (!std::isnan(ssimulacra2) ? double_to_string_precise(ssimulacra2) : "N/A")
-                << "  Butteraugli(3norm)=" << (butteraugli_3norm >= 0 ? double_to_string_precise(butteraugli_3norm) : "N/A")
-                << "\n";
+                if (!encode_ok) {
+                    std::cout << "  CRF " << crf << " FAIL\n";
+                    csv << avif_filename << "," << crf << ",0,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,N/A,"
+                        << encode_ms << ",FAIL\n";
+                    if (fs::exists(avif_file)) fs::remove(avif_file);
+                    continue;
+                }
+
+                // 解码为 PNG
+                fs::path decoded_png = work_dir / (base_name + "_CRF" + std::to_string(crf) + "_decoded.png");
+                std::string decode_cmd = args.ffmpeg + " -y -loglevel error -i \""
+                    + avif_file.string() + "\" \"" + decoded_png.string() + "\" 2>&1";
+                exec(decode_cmd);
+                bool decode_ok = fs::exists(decoded_png);
+
+                // VMAF
+                VmafMetrics vm;
+                if (decode_ok) {
+                    std::string vmaf_log = vmaf_metrics(file_path, decoded_png, work_dir, args.ffmpeg, args.ffprobe);
+                    vm = parse_vmaf_json(work_dir / "vmaf.json");
+                    if (fs::exists(work_dir / "vmaf.json")) fs::remove(work_dir / "vmaf.json");
+                }
+                else {
+                    std::cout << "  CRF " << crf << " decode failed, metrics skipped\n";
+                }
+
+                // XPSNR
+                double xpsnr_y = -1.0, xpsnr_u = -1.0, xpsnr_v = -1.0, wxpsnr = -1.0;
+                if (args.compute_xpsnr && decode_ok) {
+                    XpsnrChannels xch = compute_xpsnr(file_path, decoded_png, bit_depth, args.ffmpeg);
+                    xpsnr_y = xch.y; xpsnr_u = xch.u; xpsnr_v = xch.v;
+                    if (xpsnr_y >= 0 && xpsnr_u >= 0 && xpsnr_v >= 0)
+                        wxpsnr = compute_wxpsnr(xpsnr_y, xpsnr_u, xpsnr_v, bit_depth);
+                }
+
+                // SSIMULACRA2, Butteraugli, GMSD
+                double ssimulacra2 = -1.0;
+                double butteraugli_raw = -1.0;
+                double butteraugli_3norm = -1.0;
+                double gmsd = -1.0;
+                if (decode_ok) {
+                    fs::path diff_png = work_dir / (base_name + "_CRF" + std::to_string(crf) + "_diff.png");
+                    ssimulacra2 = run_ssimulacra2(ref_for_tools, decoded_png, args.ssimulacra2);
+                    auto [raw, p3] = run_butteraugli(ref_for_tools, decoded_png, diff_png, args.butteraugli);
+                    butteraugli_raw = raw;
+                    butteraugli_3norm = p3;
+                    gmsd = compute_gmsd_ffmpeg(ref_for_tools, decoded_png, args.ffmpeg, args.ffprobe);
+                    if (fs::exists(diff_png)) fs::remove(diff_png);
+                }
+
+                // 清理解码 PNG
+                if (fs::exists(decoded_png)) fs::remove(decoded_png);
+
+                // 写入 CSV
+                csv << avif_filename << ","
+                    << crf << "," << sz << ","
+                    << (vm.ssim >= 0 ? double_to_string_precise(vm.ssim) : "N/A") << ","
+                    << (vm.psnr_y >= 0 ? double_to_string_precise(vm.psnr_y) : "N/A") << ","
+                    << (vm.ms_ssim >= 0 ? double_to_string_precise(vm.ms_ssim) : "N/A") << ","
+                    << (vm.vmaf >= 0 ? double_to_string_precise(vm.vmaf) : "N/A") << ","
+                    << (xpsnr_y >= 0 ? double_to_string_precise(xpsnr_y) : "N/A") << ","
+                    << (xpsnr_u >= 0 ? double_to_string_precise(xpsnr_u) : "N/A") << ","
+                    << (xpsnr_v >= 0 ? double_to_string_precise(xpsnr_v) : "N/A") << ","
+                    << (wxpsnr >= 0 ? double_to_string_precise(wxpsnr) : "N/A") << ","
+                    << (!std::isnan(ssimulacra2) ? double_to_string_precise(ssimulacra2) : "N/A") << ","
+                    << (butteraugli_raw >= 0 ? double_to_string_precise(butteraugli_raw) : "N/A") << ","
+                    << (butteraugli_3norm >= 0 ? double_to_string_precise(butteraugli_3norm) : "N/A") << ","
+                    << (gmsd >= 0 ? double_to_string_precise(gmsd) : "N/A") << ","
+                    << encode_ms << ",OK\n";
+
+                std::cout << "  CRF " << crf << " OK  size=" << sz
+                    << "  VMAF=" << (vm.vmaf >= 0 ? double_to_string_precise(vm.vmaf) : "N/A")
+                    << "  W-XPSNR=" << (wxpsnr >= 0 ? double_to_string_precise(wxpsnr) : "N/A")
+                    << "  SSIMU2=" << (!std::isnan(ssimulacra2) ? double_to_string_precise(ssimulacra2) : "N/A")
+                    << "  Butteraugli(3norm)=" << (butteraugli_3norm >= 0 ? double_to_string_precise(butteraugli_3norm) : "N/A")
+                    << "  GMSD=" << (gmsd >= 0 ? double_to_string_precise(gmsd) : "N/A")
+                    << "\n";
+            }
+
+            // 清理当前文件的临时目录
+            fs::remove_all(work_dir);
         }
 
         csv.close();
-        // 清理临时目录
-        fs::remove_all(work_dir);
         std::cout << "\nDone. CSV saved to: " << csv_path << "\n";
-        auto total_end = std::chrono::steady_clock::now();  // <-- 新增
+
+        auto total_end = std::chrono::steady_clock::now();
         auto total_ms = std::chrono::duration_cast<std::chrono::milliseconds>(total_end - total_start).count();
         double total_seconds = total_ms / 1000.0;
         std::cout << "Total time: " << std::fixed << std::setprecision(2) << total_seconds << " s\n";
     }
-    catch (const std::exception& e) 
-    {
+    catch (const std::exception& e) {
         std::cerr << "Error: " << e.what() << "\n";
         return 1;
     }
 
-    // 等待按键，防止控制台自动关闭（双击运行时可看到总耗时等信息）
     std::cout << "Press Enter to exit..." << std::flush;
-    std::cin.clear(); // 清除可能的错误状态
-    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n'); // 丢弃残留输入
-    std::cin.get();   // 等待回车
-
+    std::cin.clear();
+    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+    std::cin.get();
     return 0;
 }
