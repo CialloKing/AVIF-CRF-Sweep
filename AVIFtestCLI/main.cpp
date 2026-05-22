@@ -884,6 +884,7 @@ int main(int argc, char* argv[])
                     << (gmsd >= 0 ? double_to_string_precise(gmsd) : "N/A") << ","
                     << encode_ms << ",OK\n";
 
+
                 std::cout << "  CRF " << crf << " OK  size=" << sz
                     << "  VMAF=" << (vm.vmaf >= 0 ? double_to_string_precise(vm.vmaf) : "N/A")
                     << "  W-XPSNR=" << (wxpsnr >= 0 ? double_to_string_precise(wxpsnr) : "N/A")
