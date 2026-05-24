@@ -612,6 +612,69 @@ double compute_gmsd_ffmpeg(const fs::path& ref, const fs::path& dist,
     return std::sqrt(var);
 }
 
+// 查找 PNG 文件中第一个有效 IEND 块的结束偏移量（IEND+8 字节）
+// 返回 -1 表示未找到；若文件干净则返回文件总长度
+static std::ptrdiff_t find_iend_end_offset(const std::vector<uint8_t>& data)
+{
+    const size_t len = data.size();
+    if (len < 12) return -1;
+
+    for (size_t i = 0; i <= len - 12; ++i)
+    {
+        // 检查 "IEND" 类型码（偏移 +4 ~ +7）
+        if (data[i + 4] == 'I' && data[i + 5] == 'E' &&
+            data[i + 6] == 'N' && data[i + 7] == 'D')
+        {
+            // 前 4 字节为块长度，IEND 块必须为 0
+            if (data[i] == 0 && data[i + 1] == 0 && data[i + 2] == 0 && data[i + 3] == 0)
+            {
+                return static_cast<std::ptrdiff_t>(i + 8); // 跳过整个 IEND 块
+            }
+        }
+    }
+    return -1;
+}
+
+// 若 PNG 文件 IEND 后有额外字节，则在 temp_dir 中创建干净副本；
+// 否则直接返回原路径。临时文件会随 temp_dir 一起被清理。
+fs::path sanitize_png(const fs::path& png_path, const fs::path& temp_dir)
+{
+    std::string ext = png_path.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    if (ext != ".png")
+        return png_path;   // 非 PNG 不处理
+
+    // 读取整个文件
+    std::ifstream in(png_path, std::ios::binary | std::ios::ate);
+    if (!in) {
+        std::cerr << "Warning: cannot open " << png_path << " for sanitizing.\n";
+        return png_path;
+    }
+    std::streamsize sz = in.tellg();
+    in.seekg(0);
+    std::vector<uint8_t> data(static_cast<size_t>(sz));
+    if (!in.read(reinterpret_cast<char*>(data.data()), sz)) {
+        std::cerr << "Warning: failed to read " << png_path << " for sanitizing.\n";
+        return png_path;
+    }
+    in.close();
+
+    std::ptrdiff_t end_off = find_iend_end_offset(data);
+    if (end_off < 0 || static_cast<size_t>(end_off) == data.size())
+        return png_path;   // 未找到 IEND 或文件已经干净
+
+    // 有尾部污染，写入干净副本
+    fs::path clean = temp_dir / (png_path.stem().string() + "_sanitized.png");
+    std::ofstream out(clean, std::ios::binary);
+    if (!out) {
+        std::cerr << "Warning: cannot create sanitized PNG " << clean << "\n";
+        return png_path;
+    }
+    out.write(reinterpret_cast<const char*>(data.data()), end_off);
+    out.close();
+    return clean;
+}
+
 
 // ==================== 参数解析 ====================
 Args parse_args(int argc, char* argv[], const fs::path& exe_dir)
@@ -801,6 +864,15 @@ int main(int argc, char* argv[])
                     std::cerr << "Warning: Could not convert reference to PNG, some metrics may fail.\n";
                 }
             }
+
+            // 清洗参考 PNG 的尾部污染（如果存在）
+            fs::path clean_ref = sanitize_png(ref_for_tools, work_dir);
+            if (clean_ref != ref_for_tools)
+            {
+                if (args.verbose)
+                    std::cout << "Sanitized PNG reference: " << clean_ref.filename() << std::endl;
+            }
+            ref_for_tools = clean_ref;
 
             // ----- 遍历 CRF 值 -----
             for (int crf = args.crf_min; crf <= args.crf_max; ++crf) 
