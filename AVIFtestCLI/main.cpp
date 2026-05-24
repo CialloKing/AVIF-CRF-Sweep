@@ -458,14 +458,26 @@ struct XpsnrChannels
     double y = -1.0, u = -1.0, v = -1.0;
 };
 
-XpsnrChannels compute_xpsnr(const fs::path& ref, const fs::path& dist, int, const std::string& ffmpeg_path)
+XpsnrChannels compute_xpsnr(const fs::path& ref, const fs::path& dist, int bit_depth, const std::string& ffmpeg_path)
 {
     XpsnrChannels res;
-    std::string cmd =
-        ffmpeg_path + " -i \"" + dist.string() + "\" -i \"" + ref.string() + "\" "
-        "-lavfi \"[0:v]format=yuv444p[dist];[1:v]format=yuv444p[ref];[dist][ref]xpsnr\" "
-        "-f null - 2>&1";
-    std::string output = exec(cmd);
+    std::string pix_fmt = (bit_depth == 10) ? "yuv444p10le" : "yuv444p";
+
+    std::ostringstream cmd;
+    cmd << ffmpeg_path << " -loglevel error -hide_banner -i \"" << dist.string() << "\" -i \"" << ref.string() << "\" "
+        << "-lavfi \""
+        << "[0:v]settb=AVTB,setpts=PTS-STARTPTS,"
+        << "scale=in_range=pc:out_range=pc,"
+        << "format=" << pix_fmt << ","
+        << "pad=iw:ceil(ih/2)*2:0:0:color=black[dist];"
+        << "[1:v]settb=AVTB,setpts=PTS-STARTPTS,"
+        << "scale=in_range=pc:out_range=pc,"
+        << "format=" << pix_fmt << ","
+        << "pad=iw:ceil(ih/2)*2:0:0:color=black[ref];"
+        << "[dist][ref]xpsnr\" "
+        << "-f null - 2>&1";
+
+    std::string output = exec(cmd.str());
     std::regex re(R"(XPSNR\s+y:\s*([0-9.]+)\s+u:\s*([0-9.]+)\s+v:\s*([0-9.]+))");
     std::smatch match;
     if (std::regex_search(output, match, re)) {
